@@ -41,6 +41,14 @@ import {
   AssessmentSectionStatus,
 } from '@/types/assessment';
 
+// Somente estes dois testes podem ser declarados não realizados, se ainda não iniciados.
+function canSkipTest(section: AssessmentSection): boolean {
+  return section.status === 'not_started' && ['vo2_max', 'neuromotor_tests'].includes(section.key);
+}
+function requiredPending(assessment: Assessment): AssessmentSection[] {
+  return assessment.sections.filter(section => section.status !== 'completed' && !canSkipTest(section));
+}
+
 export default function AssessmentDetailsScreen() {
   void useMFTheme(); // Re-renderizar na troca de tema e largura.
 
@@ -284,7 +292,7 @@ export default function AssessmentDetailsScreen() {
       setError('');
       setCompletionError('');
 
-      const updated = await completeAssessment(assessmentUuid);
+      const updated = await completeAssessment(assessmentUuid, assessment.sections.filter(canSkipTest).map(section => section.key));
       setAssessment(updated);
       // O cartão de sucesso aparece quando status mudar para completed.
     } catch (exception) {
@@ -303,10 +311,10 @@ export default function AssessmentDetailsScreen() {
       return;
     }
 
-    const pending = assessment.sections.filter(section => section.status !== 'completed');
+    const pending = requiredPending(assessment);
     if (pending.length > 0) {
       setCompletionError(
-        `Existem ${pending.length} seções pendentes. Conclua todas antes de finalizar a avaliação.`
+        `Existem ${pending.length} seções obrigatórias ou iniciadas pendentes. Revise antes de finalizar a avaliação.`
       );
       return;
     }
@@ -948,7 +956,7 @@ export default function AssessmentDetailsScreen() {
             </Text>
 
             <Text style={styles.closingHelp}>
-              Revise cada seção e marque como concluída quando o preenchimento estiver finalizado.
+              Revise as seções preenchidas. VO₂Max e testes neuromotores não iniciados podem ficar como não realizados na conclusão.
             </Text>
 
             {assessment.sections
@@ -995,7 +1003,7 @@ export default function AssessmentDetailsScreen() {
                     </Pressable>
                   ) : section.status === 'not_started' ? (
                     <Text style={styles.waitingText}>
-                      Salve primeiro
+                      {canSkipTest(section) ? 'Opcional · não realizado' : 'Salve primeiro'}
                     </Text>
                   ) : (
                     <Pressable
@@ -1027,8 +1035,7 @@ export default function AssessmentDetailsScreen() {
                   actionBusy ||
                   confirmingCompletion ||
                   assessment.progress.total === 0 ||
-                  assessment.progress.completed !==
-                    assessment.progress.total
+                  requiredPending(assessment).length > 0
                 ) &&
                   styles.completeAssessmentButtonDisabled,
               ]}
@@ -1036,8 +1043,7 @@ export default function AssessmentDetailsScreen() {
                 actionBusy ||
                 confirmingCompletion ||
                 assessment.progress.total === 0 ||
-                assessment.progress.completed !==
-                  assessment.progress.total
+                requiredPending(assessment).length > 0
               }
               onPress={() => { void handleCompleteAssessment(); }}
             >
@@ -1057,10 +1063,9 @@ export default function AssessmentDetailsScreen() {
               <Text style={styles.errorText}>{completionError}</Text>
             ) : null}
 
-            {assessment.progress.completed !==
-            assessment.progress.total ? (
+            {requiredPending(assessment).length > 0 ? (
               <Text style={styles.closingHint}>
-                Conclua todas as seções para liberar o fechamento.
+                Conclua as seções obrigatórias e os testes já iniciados para liberar o fechamento.
               </Text>
             ) : null}
           </View>
@@ -1081,7 +1086,8 @@ export default function AssessmentDetailsScreen() {
         visible={confirmingCompletion}
         busy={actionBusy}
         completedSections={assessment.progress.completed}
-        totalSections={assessment.progress.total}
+        totalSections={assessment.progress.total - assessment.sections.filter(canSkipTest).length}
+        skippedLabels={assessment.sections.filter(canSkipTest).map(section => section.label ?? getFallbackSectionLabel(section.key))}
         onCancel={() => {
           if (!actionBusy) setConfirmingCompletion(false);
         }}

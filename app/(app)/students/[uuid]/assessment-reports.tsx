@@ -36,6 +36,18 @@ export default function AssessmentReportsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [report, setReport] = useState<{ file: File; uuid: string } | null>(null);
+  const [profile, setProfile] = useState<'student' | 'complete'>('student');
+  // O profissional escolhe explicitamente exportar fotos para o destinatário autorizado.
+  const [includePhotos, setIncludePhotos] = useState(false);
+  const reportFile = useRef<File | null>(null);
+  const reportRequest = useRef(0);
+  const discardReport = useCallback(() => {
+    reportRequest.current += 1;
+    const file = reportFile.current;
+    reportFile.current = null;
+    try { if (file?.exists) file.delete(); } catch { /* cópia pode já ter sido removida */ }
+    setReport(null);
+  }, []);
   const [error, setError] = useState('');
   const requestId = useRef(0);
 
@@ -78,28 +90,36 @@ export default function AssessmentReportsScreen() {
 
   useFocusEffect(useCallback(() => {
     void load(1);
-    return () => { requestId.current += 1; };
-  }, [load]));
+    return () => {
+      requestId.current += 1;
+      discardReport();
+      setDownloading(false);
+      setIncludePhotos(false);
+    };
+  }, [load, discardReport]));
 
   async function openReport() {
     if (!studentUuid || !selectedUuid || downloading) return;
+    discardReport();
+    const generation = reportRequest.current;
     setDownloading(true);
     setError('');
     try {
-      if (report?.file.exists) {
-        report.file.delete();
+      const file = await downloadAssessmentReport(studentUuid, selectedUuid, { profile, includePhotos });
+      if (generation !== reportRequest.current) {
+        if (file.exists) file.delete();
+        return;
       }
-      setReport(null);
-      const file = await downloadAssessmentReport(studentUuid, selectedUuid);
+      reportFile.current = file;
       setReport({ file, uuid: selectedUuid });
       // MF_PWA_REPORT_V1: no Safari o usuário abre a visualização com um segundo toque.
       if (Platform.OS !== 'web') {
         await file.preview({ title: 'Relatório de avaliação física', mimeType: 'application/pdf' });
       }
     } catch (exception) {
-      setError(exception instanceof Error ? exception.message : 'Falha ao abrir o PDF.');
+      if (generation === reportRequest.current) setError(exception instanceof Error ? exception.message : 'Falha ao abrir o PDF.');
     } finally {
-      setDownloading(false);
+      if (generation === reportRequest.current) setDownloading(false);
     }
   }
 
@@ -125,10 +145,7 @@ export default function AssessmentReportsScreen() {
   }
 
   function clearTemporaryPdf() {
-    if (report?.file.exists) {
-      report.file.delete();
-    }
-    setReport(null);
+    discardReport();
     if (Platform.OS !== 'web') {
       Alert.alert('Arquivo temporário', 'A cópia local do PDF foi excluída do cache do aplicativo.');
     }
@@ -160,7 +177,7 @@ export default function AssessmentReportsScreen() {
         <View style={styles.notice}>
           <Ionicons name="lock-closed-outline" color={mfLegacyColor('#40856C')} size={19} />
           <Text style={styles.noticeText}>
-            Documento confidencial. Nesta primeira versão, o relatório não inclui fotos, laudos ou classificações clínicas ainda não aprovadas.
+            Documento confidencial. Escolha o modelo e, se houver autorização vigente, inclua fotos de evolução. Não inclui laudos nem classificações não homologadas.
           </Text>
         </View>
 
@@ -194,7 +211,7 @@ export default function AssessmentReportsScreen() {
                   key={item.uuid}
                   disabled={downloading}
                   style={[styles.item, selected && styles.itemSelected]}
-                  onPress={() => { setSelectedUuid(item.uuid); setError(''); }}
+                  onPress={() => { discardReport(); setIncludePhotos(false); setSelectedUuid(item.uuid); setError(''); }}
                 >
                   <Ionicons
                     name={selected ? 'radio-button-on' : 'radio-button-off'}
@@ -224,6 +241,38 @@ export default function AssessmentReportsScreen() {
           </>
         )}
 
+        <View style={{ marginTop: 20 }}>
+          <Text style={styles.sectionTitle}>Modelo do relatório</Text>
+          {(['student', 'complete'] as const).map(model => (
+            <Pressable
+              key={model}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: profile === model, disabled: downloading }}
+              disabled={downloading}
+              style={[styles.item, profile === model && styles.itemSelected]}
+              onPress={() => { discardReport(); setProfile(model); }}
+            >
+              <Ionicons name={profile === model ? 'radio-button-on' : 'radio-button-off'} size={22} color={mfLegacyColor('#40856C')} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.itemTitle}>{model === 'student' ? 'Relatório do aluno (padrão MF)' : 'Relatório completo'}</Text>
+                <Text style={styles.muted}>{model === 'student' ? 'Composição corporal, perímetros, evolução das medidas e fotos opcionais.' : 'Inclui também anamnese resumida, postura e testes efetivamente registrados.'}</Text>
+              </View>
+            </Pressable>
+          ))}
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: includePhotos, disabled: downloading || !selectedUuid }}
+            disabled={downloading || !selectedUuid}
+            style={[styles.item, includePhotos && styles.itemSelected]}
+            onPress={() => { discardReport(); setIncludePhotos(value => !value); }}
+          >
+            <Ionicons name={includePhotos ? 'checkbox-outline' : 'square-outline'} size={23} color={mfLegacyColor('#40856C')} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.itemTitle}>Incluir fotos autorizadas no PDF</Text>
+              <Text style={styles.muted}>Compara a avaliação anterior disponível com a atual, na mesma posição. Marque apenas se a entrega ao aluno ou responsável estiver autorizada. Para menores, confirme a autorização do responsável legal. A API exige consentimento fotográfico vigente e uso externo autorizado.</Text>
+            </View>
+          </Pressable>
+        </View>
         <Pressable
           style={[styles.mainButton, (!selectedUuid || downloading) && styles.disabled]}
           disabled={!selectedUuid || downloading}

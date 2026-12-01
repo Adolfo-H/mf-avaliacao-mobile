@@ -13,6 +13,7 @@ type Props = {
   busy: boolean;
   completedSections: number;
   totalSections: number;
+  skippedLabels?: string[];
   onCancel: () => void;
   onConfirm: () => void;
 };
@@ -23,6 +24,7 @@ export function AssessmentCompletionDialog({
   busy,
   completedSections,
   totalSections,
+  skippedLabels = [],
   onCancel,
   onConfirm,
 }: Props) {
@@ -53,6 +55,12 @@ export function AssessmentCompletionDialog({
             </Text>
           </View>
 
+          {skippedLabels.length > 0 ? (
+            <View style={styles.noteRow}>
+              <Ionicons name="information-circle-outline" size={18} color="#A17324" />
+              <Text style={styles.noteText}>Ao confirmar, você declara que não realizou: {skippedLabels.join(', ')}. Nenhum resultado será inventado.</Text>
+            </View>
+          ) : null}
           <View style={styles.noteRow}>
             <Ionicons name="information-circle-outline" size={18} color="#A17324" />
             <Text style={styles.noteText}>

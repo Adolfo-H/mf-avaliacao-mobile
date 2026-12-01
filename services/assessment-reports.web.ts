@@ -8,7 +8,8 @@ import { getToken } from '@/services/auth';
  */
 export async function downloadAssessmentReport(
   studentUuid: string,
-  assessmentUuid: string
+  assessmentUuid: string,
+  options: { profile?: 'student' | 'complete'; includePhotos?: boolean } = {}
 ): Promise<ExpoFile> {
   const token = await getToken();
   if (!token) throw new Error('Sua sessão expirou. Entre novamente.');
@@ -19,7 +20,8 @@ export async function downloadAssessmentReport(
   const url =
     apiUrl.replace(/\/+$/, '') +
     `/students/${encodeURIComponent(studentUuid)}` +
-    `/assessment-reports/${encodeURIComponent(assessmentUuid)}/pdf`;
+    `/assessment-reports/${encodeURIComponent(assessmentUuid)}/pdf` +
+    `?profile=${options.profile === 'complete' ? 'complete' : 'student'}&include_photos=${options.includePhotos ? '1' : '0'}`;
 
   const response = await fetch(url, {
     method: 'GET',

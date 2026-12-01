@@ -4,6 +4,7 @@ import { getToken } from '@/services/auth';
 import {
   Assessment,
   AssessmentListResponse,
+  AssessmentSectionKey,
   AssessmentResponse,
   CreateAssessmentPayload,
   ListAssessmentsOptions,
@@ -146,7 +147,8 @@ export async function updateAssessment(
 }
 
 export async function completeAssessment(
-  uuid: string
+  uuid: string,
+  skipSections: AssessmentSectionKey[] = []
 ): Promise<Assessment> {
   const token = await requireToken();
 
@@ -156,6 +158,7 @@ export async function completeAssessment(
       {
         method: 'POST',
         token,
+        body: JSON.stringify({ skip_sections: skipSections }),
       }
     );
 
